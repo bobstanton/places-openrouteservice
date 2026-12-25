@@ -1,13 +1,14 @@
-import { loggedRequestUrl as requestUrl } from "places-shared/utils";
 import { Coordinate } from "places-shared/geo";
 import { IPlaceExtensionSettings } from "places-shared/settings";
-import { LonLatElevationTupleServiceBase, executeRateLimited, formatProviderApiError } from "places-shared/services";
-import { DEFAULT_ORS_BASE_URL } from "./main";
-import { orsRateLimits } from "./OrsRateLimits";
+import { LonLatElevationTupleServiceBase, loggedRouteHttpClient } from "places-shared/services";
+import { ORS_ELEVATION_PATH, OrsClient } from "places-openrouteservice/core";
 
 export class OrsElevationService extends LonLatElevationTupleServiceBase {
+  private readonly client: OrsClient;
+
   constructor(extensionSettings: IPlaceExtensionSettings) {
     super(extensionSettings);
+    this.client = new OrsClient(extensionSettings, loggedRouteHttpClient);
   }
 
   protected getBatchSize(): number {
@@ -15,39 +16,20 @@ export class OrsElevationService extends LonLatElevationTupleServiceBase {
   }
 
   protected async fetchLonLatElevationTuples(coordinates: Coordinate[]): Promise<unknown> {
-    const baseUrl = (this.extensionSettings.baseUrl || DEFAULT_ORS_BASE_URL).replace(/\/$/, "");
+    const response = await this.client.postJson<{ geometry?: { coordinates?: unknown } } | undefined>("elevation", `${ORS_ELEVATION_PATH}/line`, {
+      format_in: "polyline",
+      format_out: "geojson",
+      geometry: coordinates.map((coord) => [coord.longitude, coord.latitude]),
+    });
 
-    const response = await executeRateLimited(orsRateLimits, "elevation", () => requestUrl({
-      url: `${baseUrl}/elevation/line`,
-      method: "POST",
-      contentType: "application/json",
-      headers: { Authorization: this.extensionSettings.apiKey ?? "" },
-      body: JSON.stringify({
-        format_in: "polyline",
-        format_out: "geojson",
-        geometry: coordinates.map((coord) => [coord.longitude, coord.latitude]),
-      }),
-      throw: false,
-    }));
-
-    if (response.status >= 400) {
-      throw new Error(formatProviderApiError({
-        provider: "openrouteservice",
-        operation: "elevation",
-        status: response.status,
-        json: response.json,
-        text: response.text,
-      }));
-    }
-
-    return (response.json as { geometry?: { coordinates?: unknown } }).geometry?.coordinates;
+    return response?.geometry?.coordinates;
   }
 
   getProviderName(): string {
     return "openrouteservice";
   }
 
-  protected getProviderDisplayName(): string {
+  protected override getProviderDisplayName(): string {
     return "openrouteservice";
   }
 }

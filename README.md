@@ -14,7 +14,7 @@ This is not a stand-alone plugin, to use, install along side [Places](https://co
 | Elevation      | Reads elevation for the points of a track                   |
 | Track snapping | Aligns a recorded track to the road or path network         |
 
-Requests go to `https://api.openrouteservice.org`.
+Requests go to `https://api.heigit.org`, HeiGIT's host for openrouteservice: routing at `/openrouteservice/v2`, place search at `/pelias/v1`, elevation at `/openelevationservice/v0` and route optimization at `/vroom/v0`. The **Base URL** setting replaces the host; the service paths stay the same. 
 
 ## Background tasks
 

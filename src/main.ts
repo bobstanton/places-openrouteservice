@@ -1,28 +1,27 @@
 import { App, Plugin } from "obsidian";
 import { IPlaceExtensionSettings, IPlacesExtensionHostSettings } from "places-shared/settings";
 import { IPlacePluginExtension, IPlacePluginExtensionExports, registerPlaceExtensionLifecycle, settingsOnlyExports, PLACES_EXTENSION_API_VERSION, type ExtensionSettingsGroup } from "places-shared/obsidian/services";
-import { scalarToString, Utilities, configureRequestLogging } from "places-shared/utils";
-import { apiKeySettingItem, countrySettingItem, settingsPageStatus } from "places-shared/obsidian/ui";
+import { scalarToString, configureRequestLogging } from "places-shared/utils";
+import { loggedRouteHttpClient } from "places-shared/services";
+import { apiKeySettingItem, baseUrlSettingItem, countrySettingItem, settingsPageStatus } from "places-shared/obsidian/ui";
 import { OrsApiService } from "./OrsApiService";
 import { PROVIDER_ICON } from "./provider-icon";
 import { OrsElevationService } from "./OrsElevationService";
-import { OrsRouteOverlayService } from "./OrsRouteOverlayService";
-import { OrsSnapService } from "./OrsSnapService";
-
-export const DEFAULT_ORS_BASE_URL = "https://api.openrouteservice.org";
+import { DEFAULT_ORS_BASE_URL, OrsRouteOverlayService, OrsSnapService } from "places-openrouteservice/core";
 
 const DEFAULT_SETTINGS: IPlaceExtensionSettings = {
+  country: "us",
   baseUrl: DEFAULT_ORS_BASE_URL
 };
 
 export default class OpenRouteServicePlugin extends Plugin implements IPlacePluginExtension {
-  onload() {
-    registerPlaceExtensionLifecycle(this);
+  readonly settingsDefaults = DEFAULT_SETTINGS;
+  override onload() {
+    registerPlaceExtensionLifecycle(this, PROVIDER_ICON);
   }
 
   getPlaceExports(_app: App, extensionSettings: IPlaceExtensionSettings, mainSettings: IPlacesExtensionHostSettings): IPlacePluginExtensionExports {
     configureRequestLogging(mainSettings.developerMode);
-    Utilities.applyDefaults(extensionSettings, DEFAULT_SETTINGS);
 
     if (!extensionSettings.apiKey) {
       return settingsOnlyExports(this.settingsGroup(extensionSettings));
@@ -38,8 +37,8 @@ export default class OpenRouteServicePlugin extends Plugin implements IPlacePlug
             icon: PROVIDER_ICON
           },
           elevation: new OrsElevationService(extensionSettings),
-          routeOverlay: new OrsRouteOverlayService(extensionSettings),
-          snap: new OrsSnapService(extensionSettings)
+          routeOverlay: new OrsRouteOverlayService(extensionSettings, loggedRouteHttpClient),
+          snap: new OrsSnapService(extensionSettings, loggedRouteHttpClient)
         }
       ],
       settingsGroup: this.settingsGroup(extensionSettings)
@@ -50,15 +49,11 @@ export default class OpenRouteServicePlugin extends Plugin implements IPlacePlug
     return {
       heading: "openrouteservice",
       ...settingsPageStatus(() => Boolean(settings.apiKey?.trim())),
-      reloadOn: ["apiKey"],
+      reloadOn: ["apiKey", "baseUrl", "country"],
       items: [
-        apiKeySettingItem("openrouteservice", "API key from openrouteservice.org (free tier available)"),
-        {
-          name: "Base URL",
-          desc: "openrouteservice API endpoint. Change it to use a self-hosted service.",
-          control: { type: "text", key: "baseUrl", defaultValue: DEFAULT_ORS_BASE_URL },
-        },
-        countrySettingItem(),
+        apiKeySettingItem("openrouteservice"),
+        baseUrlSettingItem(DEFAULT_ORS_BASE_URL),
+        countrySettingItem({ codeLength: '2-3' }),
       ],
       setValue: (key, value) => {
         const text = scalarToString(value);

@@ -1,19 +1,23 @@
-import { loggedRequestUrl as requestUrl } from "places-shared/utils";
 import { Place } from "places-shared/place";
 import { Coordinate, PlacesBoundingBox } from "places-shared/geo";
 import { IPlaceExtensionSettings } from "places-shared/settings";
-import { IPlacesService, executeRateLimited, lookupPlaceWithNearOrInQuery, type PeliasFeature, peliasFeatureBounds, peliasFeatureToPlace } from "places-shared/services";
-import { logger } from "places-shared/utils";
-import { DEFAULT_ORS_BASE_URL } from "./main";
-import { orsRateLimits } from "./OrsRateLimits";
+import { IPlacesService, loggedRouteHttpClient, lookupPlaceWithNearOrInQuery } from "places-shared/services";
+import { logger, parseCountryCodes } from "places-shared/utils";
+import { ORS_GEOCODING_PATH, OrsClient, type PeliasFeature, peliasFeatureBounds, peliasFeatureToPlace } from "places-openrouteservice/core";
 
 const ATTRIBUTION = "© openrouteservice.org by HeiGIT | OpenStreetMap contributors";
 
 export class OrsApiService implements IPlacesService {
-  extensionSettings: IPlaceExtensionSettings;
+  private readonly client: OrsClient;
 
-  constructor(extensionSettings: IPlaceExtensionSettings) {
-    this.extensionSettings = extensionSettings;
+  constructor(private readonly extensionSettings: IPlaceExtensionSettings) {
+    this.client = new OrsClient(extensionSettings, loggedRouteHttpClient);
+  }
+
+  private countryParameters(): Record<string, string> {
+    const countries = parseCountryCodes(this.extensionSettings.country, 'upper');
+
+    return countries.length ? { "boundary.country": countries.join(',') } : {};
   }
 
   async lookupPlace(query: string): Promise<Place[]> {
@@ -35,10 +39,11 @@ export class OrsApiService implements IPlacesService {
     }
 
     try {
-      const features = await this.geocode("/geocode/search", {
+      const features = await this.geocode("/search", {
         text: query.trim(),
         size: "10",
         layers: "venue,address",
+        ...this.countryParameters(),
         "boundary.rect.min_lat": String(bounds.minLat),
         "boundary.rect.min_lon": String(bounds.minLng),
         "boundary.rect.max_lat": String(bounds.maxLat),
@@ -55,7 +60,7 @@ export class OrsApiService implements IPlacesService {
 
   async lookupPlaceByCoordinates(coordinate: Coordinate): Promise<Place[]> {
     try {
-      const features = await this.geocode("/geocode/reverse", {
+      const features = await this.geocode("/reverse", {
         "point.lat": String(coordinate.latitude),
         "point.lon": String(coordinate.longitude),
         size: "5",
@@ -70,10 +75,10 @@ export class OrsApiService implements IPlacesService {
   }
 
   private async geocodeLocationBounds(location: string): Promise<PlacesBoundingBox | null> {
-    const features = await this.geocode("/geocode/search", {
+    const features = await this.geocode("/search", {
       text: location,
       size: "1",
-      ...(this.extensionSettings.country ? { "boundary.country": this.extensionSettings.country.toUpperCase() } : {}),
+      ...this.countryParameters(),
     });
 
     const feature = features[0];
@@ -83,12 +88,12 @@ export class OrsApiService implements IPlacesService {
     return peliasFeatureBounds(feature);
   }
 
-  private async executeSearch(searchText: string, proximityBias?: { longitude: number; latitude: number }): Promise<Place[]> {
-    const features = await this.geocode("/geocode/search", {
+  private async executeSearch(searchText: string, proximityBias?: Coordinate): Promise<Place[]> {
+    const features = await this.geocode("/search", {
       text: searchText,
       size: "10",
       layers: "venue,address",
-      ...(this.extensionSettings.country ? { "boundary.country": this.extensionSettings.country.toUpperCase() } : {}),
+      ...this.countryParameters(),
       ...(proximityBias ? { "focus.point.lat": String(proximityBias.latitude), "focus.point.lon": String(proximityBias.longitude) } : {}),
     });
 
@@ -96,20 +101,8 @@ export class OrsApiService implements IPlacesService {
   }
 
   private async geocode(path: string, params: Record<string, string>): Promise<PeliasFeature[]> {
-    const baseUrl = (this.extensionSettings.baseUrl || DEFAULT_ORS_BASE_URL).replace(/\/$/, "");
-    const query = encodeQueryParams(params);
-
-    const response = await executeRateLimited(orsRateLimits, "geocoding", () => requestUrl({
-      url: `${baseUrl}${path}?${query}`,
-      headers: { Authorization: this.extensionSettings.apiKey ?? "" },
-      throw: false,
-    }));
-
-    if (response.status >= 400) {
-      throw new Error(`openrouteservice geocoding error ${response.status}: ${response.text}`);
-    }
-
-    const features = (response.json as { features?: PeliasFeature[] }).features;
+    const response = await this.client.getJson<{ features?: PeliasFeature[] } | undefined>("geocoding", `${ORS_GEOCODING_PATH}${path}`, encodeQueryParams(params));
+    const features = response?.features;
 
     return Array.isArray(features) ? features : [];
   }
