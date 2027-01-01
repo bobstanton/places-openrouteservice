@@ -53,7 +53,7 @@ export default class OpenRouteServicePlugin extends Plugin implements IPlacePlug
       items: [
         apiKeySettingItem("openrouteservice"),
         baseUrlSettingItem(DEFAULT_ORS_BASE_URL),
-        countrySettingItem({ codeLength: '2-3' }),
+        countrySettingItem(),
       ],
       setValue: (key, value) => {
         const text = scalarToString(value);

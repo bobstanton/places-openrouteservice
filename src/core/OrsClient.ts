@@ -5,15 +5,15 @@ import { orsRateLimits } from "./OrsRateLimits";
 export class OrsClient {
   constructor(private readonly settings: ProviderSettings, private readonly http: RouteHttpClient) {}
 
-  postJson<T>(operation: string, path: string, body: unknown, requestSummary?: string): Promise<T> {
-    return this.send<T>(operation, { url: orsUrl(this.settings, path), method: "POST", body: JSON.stringify(body) }, requestSummary);
+  postJson(operation: string, path: string, body: unknown, requestSummary?: string): Promise<unknown> {
+    return this.send(operation, { url: orsUrl(this.settings, path), method: "POST", body: JSON.stringify(body) }, requestSummary);
   }
 
-  getJson<T>(operation: string, path: string, query: string): Promise<T> {
-    return this.send<T>(operation, { url: `${orsUrl(this.settings, path)}?${query}`, method: "GET" });
+  getJson(operation: string, path: string, query: string): Promise<unknown> {
+    return this.send(operation, { url: `${orsUrl(this.settings, path)}?${query}`, method: "GET" });
   }
 
-  private async send<T>(operation: string, request: RouteHttpRequest, requestSummary?: string): Promise<T> {
+  private async send(operation: string, request: RouteHttpRequest, requestSummary?: string): Promise<unknown> {
     assertProviderApiKey(this.settings.apiKey, 'OpenRouteService');
     const headers: Record<string, string> = { Authorization: this.settings.apiKey };
 
@@ -24,6 +24,8 @@ export class OrsClient {
       throw new Error(formatProviderApiError({ provider: "openrouteservice", operation, status: response.status, json: response.json, text: response.text, requestSummary }));
     }
 
-    return response.json as T;
+    const data: unknown = response.json;
+
+    return data;
   }
 }

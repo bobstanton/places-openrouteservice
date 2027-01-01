@@ -1,3 +1,4 @@
+import { isRecord } from "places-shared/utils";
 import { Coordinate } from "places-shared/geo";
 import { IPlaceExtensionSettings } from "places-shared/settings";
 import { LonLatElevationTupleServiceBase, loggedRouteHttpClient } from "places-shared/services";
@@ -16,13 +17,13 @@ export class OrsElevationService extends LonLatElevationTupleServiceBase {
   }
 
   protected async fetchLonLatElevationTuples(coordinates: Coordinate[]): Promise<unknown> {
-    const response = await this.client.postJson<{ geometry?: { coordinates?: unknown } } | undefined>("elevation", `${ORS_ELEVATION_PATH}/line`, {
+    const response = await this.client.postJson("elevation", `${ORS_ELEVATION_PATH}/line`, {
       format_in: "polyline",
       format_out: "geojson",
       geometry: coordinates.map((coord) => [coord.longitude, coord.latitude]),
     });
 
-    return response?.geometry?.coordinates;
+    return isRecord(response) && isRecord(response.geometry) ? response.geometry.coordinates : undefined;
   }
 
   getProviderName(): string {

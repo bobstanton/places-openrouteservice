@@ -1,3 +1,5 @@
+import { checkedResponse, arrayOf, optional, isFiniteNumber, isText, shape } from 'places-shared/utils';
+import { isGeoJsonFeatureCollection } from 'places-shared/geo';
 import type * as GeoJSON from 'geojson';
 import type { IPlaceExtensionSettings } from 'places-shared/settings';
 import {
@@ -13,6 +15,11 @@ import type { DirectionsOverlayRequest, IsochroneOverlayRequest, ProviderRouteCo
 import { assertDirectionsRequestSupported, buildRouteConditionFeatures, type RouteConditionSpan } from 'places-shared/services';
 import { ORS_COMPATIBLE_PROFILES, type OrsCompatibleRoutingProfile } from './OrsCompatibleSnapServiceBase';
 import { assertProviderApiKey, mapTravelMode } from 'places-shared/services';
+
+const isOptimization = shape({
+  routes: optional(arrayOf(shape({ steps: optional(arrayOf(shape({ type: optional(isText), job: optional(isFiniteNumber) }))) }))),
+  unassigned: optional(arrayOf(shape({ id: optional(isFiniteNumber) }))),
+});
 
 export abstract class OrsCompatibleRouteOverlayServiceBase implements RouteOverlayService {
   protected constructor(protected extensionSettings: IPlaceExtensionSettings) {}
@@ -51,14 +58,14 @@ export abstract class OrsCompatibleRouteOverlayServiceBase implements RouteOverl
       const orderedRoute = optimizationPath !== undefined
         ? await this.optimizeRoute(route, profile, optimizationPath)
         : route;
-      const result = await this.orsJson<GeoJSON.FeatureCollection>(
+      const result = checkedResponse(await this.callOrsCompatibleJson(
         'directions',
         this.getDirectionsPath(profile),
         this.getDirectionsBody(orderedRoute.map((point) => [point.longitude, point.latitude]), request),
         request.roundTrip
           ? `${request.mode}, round trip of ${formatRouteDistance(request.roundTrip.lengthMeters, request.units)}`
           : `${request.mode}, ${orderedRoute.length} waypoint${orderedRoute.length === 1 ? '' : 's'}`,
-      );
+      ), isGeoJsonFeatureCollection, 'openrouteservice');
 
       const routeGeometry = result.features?.[0];
 
@@ -100,7 +107,7 @@ export abstract class OrsCompatibleRouteOverlayServiceBase implements RouteOverl
       const colors = getIsochroneStyleColors(request.ranges.length, request.style);
       const ranges = request.rangeType === 'time' ? request.ranges.map((range) => range * 60) : request.ranges;
 
-      const result = await this.orsJson<GeoJSON.FeatureCollection>(
+      const result = checkedResponse(await this.callOrsCompatibleJson(
         'isochrones',
         this.getIsochronePath(mapTravelMode(request.mode, ORS_COMPATIBLE_PROFILES)),
         {
@@ -110,7 +117,7 @@ export abstract class OrsCompatibleRouteOverlayServiceBase implements RouteOverl
           ...this.getIsochroneOptions(request),
         },
         `${request.mode}, ${request.rangeType} ranges ${request.ranges.join(', ')}`,
-      );
+      ), isGeoJsonFeatureCollection, 'openrouteservice');
 
       for (const feature of result.features ?? []) {
         const value = Number(feature.properties?.value ?? 0);
@@ -136,10 +143,6 @@ export abstract class OrsCompatibleRouteOverlayServiceBase implements RouteOverl
   }
 
   protected abstract callOrsCompatibleJson(operation: string, path: string, body: unknown, requestSummary?: string): Promise<unknown>;
-
-  private async orsJson<T>(operation: string, path: string, body: unknown, requestSummary?: string): Promise<T> {
-    return await this.callOrsCompatibleJson(operation, path, body, requestSummary) as T;
-  }
 
   protected abstract getDirectionsPath(profile: OrsCompatibleRoutingProfile): string;
 
@@ -177,10 +180,7 @@ export abstract class OrsCompatibleRouteOverlayServiceBase implements RouteOverl
     if (route.length <= 2) return route;
 
     const intermediateWaypoints = route.slice(1, -1);
-    const result = await this.orsJson<{
-      routes?: Array<{ steps?: Array<{ type?: string; job?: number }> }>;
-      unassigned?: Array<{ id?: number }>;
-    }>(
+    const result = checkedResponse(await this.callOrsCompatibleJson(
       'optimization',
       optimizationPath,
       {
@@ -196,7 +196,7 @@ export abstract class OrsCompatibleRouteOverlayServiceBase implements RouteOverl
         }],
       },
       `${profile}, ${route.length} waypoints`,
-    );
+    ), isOptimization, 'openrouteservice');
 
     const unassigned = result.unassigned ?? [];
 

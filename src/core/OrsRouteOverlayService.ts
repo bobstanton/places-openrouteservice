@@ -1,12 +1,15 @@
+import { checkedResponse, arrayOf, nullable, isFiniteNumber, shape } from 'places-shared/utils';
+import { travelMatrixOverlay, formatRouteWaypointCoordinate, mapTravelMode } from "places-shared/services";
 import type * as GeoJSON from "geojson";
 import { ROUTE_CONDITION_KINDS, type DirectionsOverlayRequest, type IsochroneOverlayRequest, type ProviderRouteConditionKind, type RouteConditionSpan, type RouteOverlayCapabilities, type RouteHttpClient } from "places-shared/services";
 import type { IPlaceExtensionSettings } from "places-shared/settings";
 import { OrsClient } from "./OrsClient";
 import { OrsCompatibleRouteOverlayServiceBase } from "./OrsCompatibleRouteOverlayServiceBase";
-import type { OrsCompatibleRoutingProfile } from "./OrsCompatibleSnapServiceBase";
+import { ORS_COMPATIBLE_PROFILES, type OrsCompatibleRoutingProfile } from "./OrsCompatibleSnapServiceBase";
 import { ORS_OPTIMIZATION_PATH, ORS_ROUTING_PATH } from "./OrsEndpoints";
 import { ORS_CONDITION_EXTRAS, readOrsRouteConditions, type OrsConditionKind } from "./OrsRouteConditions";
 
+const matrix = arrayOf(arrayOf(nullable(isFiniteNumber)));
 const POPULATION_FORMAT = new Intl.NumberFormat("en-US");
 
 export class OrsRouteOverlayService extends OrsCompatibleRouteOverlayServiceBase {
@@ -22,7 +25,17 @@ export class OrsRouteOverlayService extends OrsCompatibleRouteOverlayServiceBase
   }
 
   override getCapabilities(): RouteOverlayCapabilities {
-    return { ...super.getCapabilities(), routeElevation: true, isochroneArea: true, isochronePopulation: true };
+    return { ...super.getCapabilities(), matrix: true, routeElevation: true, isochroneArea: true, isochronePopulation: true };
+  }
+
+  override async getDirectionsOverlay(request: DirectionsOverlayRequest): Promise<GeoJSON.FeatureCollection> {
+    if (request.matrix) return travelMatrixOverlay(request, async points => {
+      const profile = mapTravelMode(request.mode, ORS_COMPATIBLE_PROFILES);
+      return checkedResponse(await this.client.postJson("matrix", `${ORS_ROUTING_PATH}/matrix/${profile}`, {
+        locations: points.map(formatRouteWaypointCoordinate), sources: [0], destinations: points.slice(1).map((_, i) => i + 1), metrics: ["duration", "distance"],
+      }), shape({ durations: matrix, distances: matrix }), 'openrouteservice');
+    });
+    return super.getDirectionsOverlay(request);
   }
 
   protected getDirectionsPath(profile: OrsCompatibleRoutingProfile): string {

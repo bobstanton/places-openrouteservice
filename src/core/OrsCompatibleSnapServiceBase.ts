@@ -1,3 +1,4 @@
+import { arrayOf, isFiniteNumber, nullable, optional, shape } from 'places-shared/utils';
 import type { IPlaceExtensionSettings } from 'places-shared/settings';
 import { type SnapOptionSupport, type ISnapService, type SnapRequest, type SnapResult } from 'places-shared/services';
 import { formatProviderResponseShapeError } from 'places-shared/services';
@@ -10,10 +11,6 @@ export const ORS_COMPATIBLE_PROFILES: { walk: OrsCompatibleRoutingProfile; bike:
   bike: 'cycling-regular',
   drive: 'driving-car',
 };
-
-interface OrsCompatibleSnapLocation {
-  location?: number[];
-}
 
 export abstract class OrsCompatibleSnapServiceBase implements ISnapService {
   protected constructor(protected extensionSettings: IPlaceExtensionSettings) {}
@@ -33,9 +30,9 @@ export abstract class OrsCompatibleSnapServiceBase implements ISnapService {
         radius: request.radiusMeters ?? 300,
       },
       `${request.mode}, ${request.points.length} points, radius ${request.radiusMeters ?? 300}m`,
-    ) as { locations?: Array<OrsCompatibleSnapLocation | null> };
-
-    const locations = result.locations;
+    );
+    const valid = shape({ locations: arrayOf(nullable(shape({ location: optional(arrayOf(isFiniteNumber)) }))) });
+    const locations = valid(result) ? result.locations : undefined;
 
     if (!Array.isArray(locations) || locations.length !== request.points.length) {
       throw new Error(formatProviderResponseShapeError({
